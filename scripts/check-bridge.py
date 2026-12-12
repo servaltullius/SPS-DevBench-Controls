@@ -59,11 +59,14 @@ with subprocess.Popen([str(bridge.resolve(strict=True)), "--game", "se"],
             result=rpc("tools/call",{"name":"sps_input", "arguments":{"action":action}},index)
             data=json.loads(result["content"][0]["text"])
             if (not data.get("ok") or not data["ready"] or data["pid"] != report["gameProcessId"]
-                    or data["contract"] != 1 or data["devbenchBuild"] != report["controlsHost"]):
+                    or data["contract"] != 1 or data["devbenchBuild"] != report["controlsHost"]
+                    or data["version"] != report["controlsVersion"]
+                    or data.get("runtime") != report.get("controlsRuntime")):
                 raise RuntimeError("Expected live controls for this game")
             results[action] = data["polls"]
         print(json.dumps(dict(server=hello["serverInfo"],tool=tool["name"],polls=results,
-                              host=data["devbenchBuild"],held=data["held"])))
+                              host=data["devbenchBuild"],version=data["version"],
+                              runtime=data.get("runtime"),held=data["held"])))
     finally:
         limit.cancel()
         p.stdin.close()

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0
 #include "Plan.h"
+#include "Runtime.h"
 #include "DevBenchAPI.h"
 #include <RE/B/BSInputDeviceManager.h>
 #include <RE/B/BSInputEventQueue.h>
@@ -29,6 +30,8 @@ std::map<int,Hold> held;
 std::string owner;
 Time lastPoll{};
 unsigned host=0;
+std::string runtime, pluginVersion;
+const char* inputState="waiting for SKSE input initialization";
 bool installed=false, releasing=false;
 std::uint64_t polls=0;
 const Json actions={"capabilities","status","move","click","drag","wheel","look","tap","chord","down","up","releaseAll","sequence","wait"};
@@ -175,7 +178,9 @@ Json execute(const Json& args) {
     std::unique_lock lock(guard);
     const auto now=Clock::now();
     const bool ready=installed && polls && now-lastPoll<3s;
-    Json result={{"ok",true},{"version","1.0.0"},{"contract",1},{"devbenchBuild",host},{"ready",ready},
+    const char* reason=ready ? "ready" : (polls ? "input polls stopped" : inputState);
+    Json result={{"ok",true},{"version",pluginVersion},{"contract",1},{"devbenchBuild",host},{"ready",ready},
+        {"runtime",runtime},{"readiness",reason},
         {"installed",installed},{"busy",bool(work)||releasing},{"pid",::GetCurrentProcessId()},
         {"client",{rc.right,rc.bottom}},{"focused",w && w==::GetForegroundWindow()}};
     auto keys=[&]{
@@ -191,7 +196,7 @@ Json execute(const Json& args) {
         result["look"]="dx/dy in relative mouse counts, optional durationMs";
         return result;
     }
-    require(ready,"waiting for live AE 1.6.1170 input polls");
+    require(ready,reason);
     if(action=="releaseAll") {
         validateFields(args,false);
         finish("interrupted by releaseAll");
@@ -232,18 +237,25 @@ struct DevicePoll {
         }
     }
     static inline REL::Relocation<decltype(thunk)> previous;
-    static bool install() {
-        if(REL::Module::get().version()!=SKSE::RUNTIME_SSE_1_6_1170) return false;
+    static void install() {
+        if(installed) return;
         auto* devices=RE::BSInputDeviceManager::GetSingleton();
         auto* keyboard=devices ? devices->GetKeyboard() : nullptr;
         REL::Relocation<std::uintptr_t> table{RE::VTABLE_BSWin32KeyboardDevice[0]};
-        if(!keyboard || *reinterpret_cast<const std::uintptr_t*>(keyboard)!=table.address()) return false;
+        if(!keyboard) { inputState="no keyboard device"; return; }
+        if(*reinterpret_cast<const std::uintptr_t*>(keyboard)!=table.address()) {
+            inputState="unexpected keyboard device"; return;
+        }
+        // BSIInputDevice::Poll(float) is slot 02 on both flat runtimes.
         constexpr size_t pollSlot=2;
         const auto target=reinterpret_cast<const std::uintptr_t*>(table.address())[pollSlot];
-        if(!target || target==reinterpret_cast<std::uintptr_t>(&thunk)) return false;
+        if(!target || target==reinterpret_cast<std::uintptr_t>(&thunk)) {
+            inputState="invalid keyboard poll target"; return;
+        }
         previous=target;
         table.write_vfunc(pollSlot,thunk);
-        return true;
+        installed=true;
+        inputState="waiting for first keyboard poll";
     }
 };
 Json descriptor() {
@@ -269,8 +281,8 @@ void message(SKSE::MessagingInterface::Message* msg) {
             logs::info("DevBench build {}, registered sps_input, new={}",host,added);
         } else if(msg->type==M::kInputLoaded && host) {
             std::lock_guard lock(guard);
-            installed=DevicePoll::install();
-            logs::info("keyboard poll installed={}",installed);
+            DevicePoll::install();
+            logs::info("keyboard poll installed={} ({})",installed,inputState);
         } else if(msg->type==M::kPreLoadGame || msg->type==M::kNewGame || msg->type==M::kPostLoadGame) {
             std::lock_guard lock(guard);
             finish("load transition");
@@ -280,12 +292,22 @@ void message(SKSE::MessagingInterface::Message* msg) {
 }
 }
 SKSEPluginLoad(const SKSE::LoadInterface* skse) {
+    if(!skse || skse->IsEditor()) return false;
     SKSE::Init(skse);
     if(auto dir=SKSE::log::log_directory()) {
         auto sink=std::make_shared<spdlog::sinks::basic_file_sink_mt>((*dir/"SPSControls.log").string(),true);
         auto log=std::make_shared<spdlog::logger>("SPSControls",sink);
         log->flush_on(spdlog::level::info);
         spdlog::set_default_logger(log);
+    }
+    const auto version=REL::Module::get().version();
+    const auto build=SKSE::GetPluginVersion();
+    sps::runtime=version.string(".");
+    sps::pluginVersion=std::format("{}.{}.{}",build.major(),build.minor(),build.patch());
+    logs::info("SPS Controls {} on Skyrim {}",sps::pluginVersion,sps::runtime);
+    if(!sps::supported(version)) {
+        logs::warn("Unsupported Skyrim runtime {}; SPS Controls inactive",sps::runtime);
+        return true;
     }
     auto* m=SKSE::GetMessagingInterface();
     return m && m->RegisterListener(sps::message);

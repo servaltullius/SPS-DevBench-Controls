@@ -10,6 +10,8 @@ MO2에서 릴리스 ZIP을 설치하면 설명과 라이선스 파일도 모드�
 
 실제 설치 시에는 같은 인스턴스에 대해 직접 획득한 잠금 ID를 `-LockId`로 넘긴다. 게임과 MO2가 종료된 상태에서 실행한다. 복구가 필요하면 같은 잠금 절차를 지켜 해당 모드만 비활성화한다.
 
+v1.1.0은 [호환 목록](../README.md)에 있는 모든 버전에 같은 DLL을 쓴다. 기존 버전과 동시에 활성화하지 않는다. 자동 설치 스크립트에서 실게임 기록이 없는 후보 ZIP을 시험할 때는 `-AllowCandidate`를 추가한다. 이 옵션을 써도 기록된 DLL 해시와 일치해야 한다.
+
 ## 공용 MO2 세션
 
 빌드와 오프라인 검사는 MO2 없이 실행할 수 있다. 이 저장소의 선택적 게임 운영 스크립트는 해당 MO2의 `TOOLS\mo2-lock.ps1`, `TOOLS\devbench-bridge\devbench-bridge.exe` 및 SKSE 실행 항목을 사용한다. 다른 도구와 잠금을 공유할 수 있도록 인스턴스에서 운영하는 잠금 도구를 사용한다. 이 도구가 없으면 스크립트는 중단된다. 다른 세션이 소유한 게임에 명령을 보내지 않는다.
@@ -49,6 +51,8 @@ printf '%s\n' '{"action":"status"}' | powershell.exe -NoProfile -File "$run" Inp
 ```
 
 ## 입력 동작
+
+v1.1.0부터 `capabilities`의 `version`은 SPS Controls 버전이고 `runtime`은 게임 버전이다. `readiness`에 준비 지연 사유가 표시된다. `Probe -Readiness`에서도 `controlsRuntime`과 `controlsReadiness`를 볼 수 있다. 목록 밖의 게임에서는 도구 등록을 생략하며 `SPSControls.log`에 감지한 버전을 남긴다.
 
 MCP의 `sps_input`을 먼저 찾는다. 연결 전에 읽어 둔 도구 목록에 없으면 위의 `Input` 경로를 사용한다. 로딩과 팝업을 확인하고 `capabilities`에서 `contract=1`, 현재 게임과 같은 PID, `ready=true`, `busy=false`를 확인한다. 상태 조회로 현재 창 크기와 남은 입력을 읽는다. 두 도구에서 같은 동작을 중복 전송하지 않는다.
 

@@ -1,12 +1,13 @@
 #Requires -Version 5.1
-# Install a verified v1.0.0 package into an empty MO2 mod directory.
+# Install a known package into an empty MO2 mod directory.
 # Profile enablement remains under MO2 control.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][string]$Package,
     [string]$Root = $env:SPS_MO2_ROOT,
     [Parameter(Mandatory)][string]$Profile,
-    [string]$LockId = $env:SPS_LEASE_ID
+    [string]$LockId = $env:SPS_LEASE_ID,
+    [switch]$AllowCandidate
 )
 $ErrorActionPreference = 'Stop'
 if (!$Root) { throw 'Specify the MO2 instance with -Root or SPS_MO2_ROOT.' }
@@ -14,9 +15,9 @@ $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
 $mods = Join-Path $Root 'mods'
 $target = Join-Path $mods 'SPS Controls - DevBench Input'
 $lockTool = Join-Path $Root 'TOOLS\mo2-lock.ps1'
-$meta = Get-Content -LiteralPath "$PSScriptRoot\..\docs\verified-v1.0.0.json" -Raw | ConvertFrom-Json
+. "$PSScriptRoot\artifact.ps1"
 if (![IO.Directory]::Exists($mods)) { throw 'MO2 mods directory missing.' }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Package).ProviderPath)
 try {
     $entries = @($zip.Entries | Where-Object { $_.FullName -ceq 'SKSE/Plugins/SPSControls.dll' })
@@ -24,16 +25,18 @@ try {
     $stream = $entries[0].Open()
     try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
     finally { $stream.Dispose() }
-    if ($hash -ne $meta.plugin_sha256) { throw 'Only the game-tested v1.0.0 binary can be installed with this script.' }
+    $meta = Get-SpsArtifact $hash
+    if (!$meta) { throw 'DLL hash does not match a recorded SPS Controls build.' }
+    if (!$meta.GameTested.Count -and !$AllowCandidate) { throw 'Candidate build. Specify -AllowCandidate to install it for testing.' }
     $dll = Join-Path $target 'SKSE\Plugins\SPSControls.dll'
     if (Test-Path -LiteralPath $target) {
         if ([IO.File]::Exists($dll) -and (Get-FileHash -LiteralPath $dll).Hash -eq $hash) {
-            Write-Output 'Verified plugin already installed. No change.'
+            Write-Output 'Matching plugin already installed. No change.'
             return
         }
         throw 'An existing mod is present. Review it in MO2 before replacing anything.'
     }
-    if (!$PSCmdlet.ShouldProcess($target, 'Install verified SPSControls.dll without editing profiles')) { return }
+    if (!$PSCmdlet.ShouldProcess($target, "Install SPSControls.dll $($meta.Version) without editing profiles")) { return }
     if (!$LockId -or ![IO.File]::Exists($lockTool)) { throw 'Use the shared MO2 lease.' }
     $s = & $lockTool status | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $s.exit -ne 0 -or !$s.locked -or $s.expired -or

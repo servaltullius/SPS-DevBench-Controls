@@ -1,10 +1,13 @@
 set_xmakever("3.1.3")
 set_config("rex_ini", true)
 set_config("skse_xbyak", true)
+set_config("skyrim_se", true)
+set_config("skyrim_ae", true)
+set_config("skyrim_vr", false)
 includes("lib/commonlibsse-ng")
 set_project("SPSControls")
 set_license("GPL-3.0")
-set_version("1.0.0")
+set_version("1.1.0")
 set_languages("c++23")
 add_rules("mode.debug", "mode.releasedbg")
 set_defaultmode("releasedbg")
@@ -19,13 +22,21 @@ target("SPSControls")
     add_defines("_WINSOCKAPI_")
     add_rules("commonlibsse-ng.plugin", {
         name = "SPSControls", author = "SPS",
-        description = "DevBench input companion for Skyrim AE"
+        description = "DevBench input companion for Skyrim SE and AE"
     })
     add_files("src/*.cpp")
+    add_shflags("/PDBALTPATH:%_PDB%", {force = true})
     set_pcxxheader("src/pch.h")
 target_end()
 
 target("controls-tests")
     set_kind("binary")
-    add_files("tests/*.cpp", "src/KeyboardInputState.cpp")
+    add_files("tests/plan.cpp", "src/KeyboardInputState.cpp")
+target_end()
+
+target("runtime-tests")
+    set_kind("binary")
+    add_deps("commonlibsse-ng")
+    add_defines("ENABLE_COMMONLIBSSE_TESTING")
+    add_files("tests/runtime.cpp")
 target_end()

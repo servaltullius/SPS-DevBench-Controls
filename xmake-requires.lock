@@ -43,14 +43,6 @@
             },
             version = "v3.12.0"
         },
-        ["rapidcsv v8.92#f56260b5"] = {
-            repo = {
-                branch = "master",
-                commit = "0cdba574b9b51a5e27b3f3324c03452e3dab830c",
-                url = "https://github.com/xmake-io/xmake-repo.git"
-            },
-            version = "v8.92"
-        },
         ["simpleini v4.25#f56260b5"] = {
             repo = {
                 branch = "master",

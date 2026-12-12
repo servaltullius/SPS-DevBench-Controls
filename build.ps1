@@ -3,10 +3,13 @@
 param(
     [ValidateRange(1,64)][int]$Jobs = 6,
     [string]$SdkVersion,
-    [string]$VsPath
+    [string]$VsPath,
+    [string]$AddressLibrary,
+    [switch]$Rebuild
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if ($AddressLibrary) { $AddressLibrary = (Resolve-Path -LiteralPath $AddressLibrary).ProviderPath }
 Push-Location $PSScriptRoot
 $envNames = 'PATH','INCLUDE','LIB','CL','LINK','WindowsSdkDir','WindowsSDKVersion',
     'UCRTVersion','UniversalCRTSdkDir','SkyrimPluginTargets','XMAKE_COLORTERM','COMMONLIB_PREBUILT','GITHUB_ACTIONS'
@@ -70,6 +73,8 @@ try {
     $env:UCRTVersion = $SdkVersion
     $env:UniversalCRTSdkDir = "$kits\"
     $env:CL = ($inc | ForEach-Object { '/I"'+$_+'"' }) -join ' '
+    # Keep the checkout path out of CommonLib diagnostics, including paths with spaces.
+    $env:CL += ' /d1trimfile:"' + $PSScriptRoot + '"'
     $env:LINK = ($libs | ForEach-Object { '/LIBPATH:"'+$_+'"' }) -join ' '
     $fs = New-Object -ComObject Scripting.FileSystemObject
     $flags = ($inc | ForEach-Object {
@@ -79,12 +84,20 @@ try {
     Write-Host "SDK $SdkVersion, xmake 3.1.3, CommonLib source build"
     & $make f -y -m releasedbg -a x64 "--mrcflags=$flags"
     if ($LASTEXITCODE) { throw 'Configuration failed' }
-    & $make build -y -j $Jobs SPSControls
+    $buildArgs = @('-y','-j',$Jobs)
+    if ($Rebuild) { $buildArgs += '-r' }
+    & $make build @buildArgs SPSControls
     if ($LASTEXITCODE) { throw 'Plugin build failed' }
     & $make build -y -j $Jobs controls-tests
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & $make run controls-tests
     if ($LASTEXITCODE) { throw 'Plan checks failed' }
+    & $make build -y -j $Jobs runtime-tests
+    if ($LASTEXITCODE) { throw 'Runtime test build failed' }
+    $testArgs = @()
+    if ($AddressLibrary) { $testArgs += $AddressLibrary }
+    & .\build\windows\x64\releasedbg\runtime-tests.exe @testArgs
+    if ($LASTEXITCODE) { throw 'Runtime checks failed' }
     Get-FileHash -LiteralPath 'build\windows\x64\releasedbg\SPSControls.dll'
 } finally {
     foreach($key in $envNames) { [Environment]::SetEnvironmentVariable($key,$before[$key],'Process') }

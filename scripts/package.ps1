@@ -5,13 +5,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (!$Dll) { $Dll = Join-Path $root 'build\windows\x64\releasedbg\SPSControls.dll' }
 $dllPath = (Resolve-Path -LiteralPath $Dll).ProviderPath
-$release = Get-Content -LiteralPath "$root\docs\verified-v1.0.0.json" -Raw | ConvertFrom-Json
+. "$PSScriptRoot\artifact.ps1"
 $hash = (Get-FileHash -LiteralPath $dllPath).Hash
-if ($Verified -and $hash -ne $release.plugin_sha256) { throw 'DLL differs from the game-tested v1.0.0 artifact.' }
+$release = Get-SpsArtifact $hash
+$tested = $release -and $release.GameTested.Count -gt 0
+if ($Verified -and !$tested) { throw 'DLL hash does not match a game-tested artifact.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($dllPath)
 $semver = '{0}.{1}.{2}' -f $version.FileMajorPart,$version.FileMinorPart,$version.FileBuildPart
 if ($version.ProductName -ne 'SPSControls' -or $semver -eq '0.0.0') { throw 'Check the plugin build and version metadata.' }
-$kind = if ($hash -eq $release.plugin_sha256) { 'verified' } else { $hash.Substring(0,12) }
+if ($release -and $release.Version -ne $semver) { throw 'DLL and build record disagree.' }
+$kind = if ($tested) { 'verified' } elseif ($release) { 'candidate' } else { $hash.Substring(0,12) }
 $dist = [IO.Directory]::CreateDirectory("$root\dist").FullName
 $zipPath = Join-Path $dist "SPSControls-$semver-$kind.zip"
 $files = [ordered]@{
@@ -23,8 +26,11 @@ $files = [ordered]@{
     'docs/SPSControls/LICENSE-hde64.txt' = "$root\lib\commonlibsse-ng\licenses\LICENSE-hde64.txt"
     'docs/SPSControls/LICENSE-MIT.txt' = "$root\lib\commonlibsse-ng\licenses\LICENSE-MIT.txt"
 }
+if ($release -and $semver -eq '1.1.0') {
+    $files['docs/SPSControls/build-v1.1.0.json'] = "$root\docs\build-v1.1.0.json"
+}
 foreach ($path in $files.Values) { if (![IO.File]::Exists($path)) { throw "Missing $path" } }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $zipPath) { throw "Existing package preserved. Move it before packaging again: $zipPath" }
 $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
 try {

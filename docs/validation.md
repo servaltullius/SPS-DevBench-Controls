@@ -1,8 +1,33 @@
-# v1.0.0 검증 기록
+# 호환성 및 검증 기록
+
+## v1.1.0 프리릴리스
+
+2026-12-12 KST에 Windows x64, Visual Studio 2026, SDK 10.0.26100.0으로 빌드했다. [빌드 기록](build-v1.1.0.json)에 대상 버전과 DLL·소스 해시를 보관한다. 이 빌드의 실게임 입력은 아직 확인하지 않았다.
+
+| 범위 | 확인한 내용 |
+|---|---|
+| 단일 DLL | `SKSEPlugin_Query`, `SKSEPlugin_Version`, `SKSEPlugin_Load` 내보내기, Address Library 플래그, 구형 Query 호출에서 플러그인 이름과 버전 반환 |
+| [지원 대상 14종](../README.md) | CommonLib 런타임 분류, 입력 큐 데이터와 연결 위치, 큐 초기화, 실제 Address Library 형식 1·2·5에서 버전당 핵심 주소 10개 해석 |
+| 1.5.97, 1.6.1170, 1.7.104 설치 파일 | 각 실행 파일의 버전, 키보드 가상 함수 테이블 위치, Poll 항목이 실행 코드 영역을 가리키는지 확인 |
+| 입력 처리 | 입력 계획 검사 167개 통과. v1.0.0의 게임 기록 두 세트도 회귀 검사 통과 |
+
+SE와 AE 1.6 계열에서 입력 큐의 데이터와 첫 링크는 각각 `0x20`, `0x380`에 있다. 1.7.99부터 각각 `0x28`, `0x558`로 이동한다. 플러그인은 CommonLib의 버전별 접근자를 사용한다. [런타임 검사](../tests/runtime.cpp)는 모의 큐와 실제 주소 파일을 사용한다. 실제 DevBench 로드, 입력 전달, 모드 간 충돌은 별도 실게임 확인이 필요하다.
+
+### 오프라인 재검사
+
+`build.ps1`의 기본 검사에는 게임과 주소 파일이 필요 없다. 모든 대상의 Address Library 파일이 있으면 다음과 같이 검사한다. 두 번째 명령에는 Python 패키지 `pefile`이 필요하며 실행 파일 경로를 여러 개 줄 수 있다. 게임을 시작하지 않는다.
+
+```powershell
+.\build.ps1 -AddressLibrary $addressLibraryFolder
+python tests/check_exe.py "$addressLibraryFolder" "$skyrimExe"
+python tests/check_release.py --artifact "$package"
+```
+
+## v1.0.0 실게임 검증 기록
 
 2026-12-12 KST에 Skyrim SE 1.6.1170, SKSE 2.2.8, 3840×2160 환경에서 검증했다. [검증본 해시 목록](verified-v1.0.0.json)은 당시 DLL과 플러그인 소스 8개 파일, 의존성 커밋을 가리킨다. 검증본 DLL의 SHA-256은 `0EDE4D64C154DBAE80195A46A531DB0D5A00CC9DBF23588E0C7294C7C5D09EAE`다.
 
-## 당시 게임에서 확인한 결과
+### 당시 게임에서 확인한 결과
 
 | 항목 | DevBench 1.40.0 로컬 수정본 | 공식 DevBench 1.41.0 |
 |---|---:|---:|
@@ -23,6 +48,6 @@
 - `build.ps1`이 [입력 계획 검사](../tests/plan.cpp) 167개를 실행한다. 다양한 창 크기, 잘못된 좌표와 인자, 회전량 분배, 눌림·해제 균형을 검사한다.
 - `python tests/check_run.py`는 [과거 기록](../tests/fixtures) 두 세트를 재검사한다. 실행 중인 게임에 연결하지 않는다. 별도로 보관한 원본 디렉터리의 `readings.json`과 `trace.json`도 같은 검사기로 읽을 수 있다. 이 시나리오의 버전과 메뉴 위치는 기록 검사용으로 한정했다.
 - `tests/export_fixture.py`는 위 시나리오에서 필요한 관측값만 추린다. 원래 PID 일치 여부를 확인한 뒤 PID를 제외하고 플레이어 위치는 시작점부터의 거리로 변환한다. 원본 녹화, 저장 게임, 사용자 경로, 환경 설정은 기록에 포함하지 않는다.
-- `python tests/check_release.py`는 이 태그의 소스와 의존성 고정값을 확인한다. `--artifact`에 이전에 검증한 DLL이나 ZIP을 주면 DLL도 검사한다. 새 버전에서는 해당 버전용 검증 기록을 따로 만든다.
+- `python tests/check_release.py`는 현재 소스와 빌드 설정, 의존성 고정값을 확인한다. `--artifact`에 기록된 DLL이나 ZIP을 주면 해당 버전의 해시를 대조하고 실게임을 확인한 버전을 표시한다.
 
-독립 저장소로 분리한 후 소스에서 새 DLL을 빌드하고 자동 검사와 기록 검사를 통과했다. 빌드 중 CommonLib에서 사용하는 MinHook 1.3.4의 `hde64.c`에 MSVC C4701 경고가 한 건 있었다. GitHub 설치 ZIP에는 그보다 먼저 게임에서 검증한 원본 DLL이 들어 있다. 재빌드한 바이너리는 게임에 배포하지 않았다.
+CommonLib에서 사용하는 MinHook 1.3.4의 `hde64.c`에 MSVC C4701 경고가 한 건 있었다. GitHub v1.0.0 설치 ZIP에는 당시 게임에서 검증한 원본 DLL이 들어 있다.
