@@ -1,0 +1,6 @@
+* text=auto eol=lf
+src/* -text whitespace=cr-at-eol
+legacy/*.patch -text -whitespace
+*.ps1 text eol=crlf
+*.dll binary
+*.zip binary

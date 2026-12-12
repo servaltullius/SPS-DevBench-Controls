@@ -1,0 +1,31 @@
+set_xmakever("3.1.3")
+set_config("rex_ini", true)
+set_config("skse_xbyak", true)
+includes("lib/commonlibsse-ng")
+set_project("SPSControls")
+set_license("GPL-3.0")
+set_version("1.0.0")
+set_languages("c++23")
+add_rules("mode.debug", "mode.releasedbg")
+set_defaultmode("releasedbg")
+set_policy("package.requires_lock", true)
+add_requires("nlohmann_json")
+add_packages("nlohmann_json")
+add_cxflags("/utf-8", "/bigobj", "/EHsc", {force = true})
+add_includedirs("src")
+
+target("SPSControls")
+    add_deps("commonlibsse-ng")
+    add_defines("_WINSOCKAPI_")
+    add_rules("commonlibsse-ng.plugin", {
+        name = "SPSControls", author = "SPS",
+        description = "DevBench input companion for Skyrim AE"
+    })
+    add_files("src/*.cpp")
+    set_pcxxheader("src/pch.h")
+target_end()
+
+target("controls-tests")
+    set_kind("binary")
+    add_files("tests/*.cpp", "src/KeyboardInputState.cpp")
+target_end()

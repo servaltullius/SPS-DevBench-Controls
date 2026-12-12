@@ -1,0 +1,201 @@
+diff --git a/src/KeyboardInput.cpp b/src/KeyboardInput.cpp
+index 31cc6cb..6d03d20 100644
+--- a/src/KeyboardInput.cpp
++++ b/src/KeyboardInput.cpp
+@@ -11,7 +11,9 @@
+ #include "VRInput.h"
+ #include "VRInputState.h"
+ 
++#include <RE/B/BSInputDeviceManager.h>
+ #include <RE/B/BSInputEventQueue.h>
++#include <RE/B/BSWin32KeyboardDevice.h>
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -124,11 +126,11 @@ namespace dvb
+ 			if (future.wait_for(milliseconds(0)) == std::future_status::ready)
+ 				return future;
+ 			if (abandoned)
+-				throw MainThread::TaskTimeout(false, "keyboard input polling did not start within 5000ms. Queued input abandoned");
++				throw MainThread::TaskTimeout(false, "input polling did not start within 5000ms. Queued input abandoned");
+ 			return future;
+ 		}
+ 
+-		void PollKeyboard(CONTEXT&)
++		void PollKeyboard()
+ 		{
+ 			std::vector<std::shared_ptr<MainThread::QueuedTask>> tasks;
+ 			{
+@@ -174,6 +176,46 @@ namespace dvb
+ 			}
+ 		}
+ 
++		void PollFromManager(CONTEXT&) { PollKeyboard(); }
++
++		// AE 1.6.1170: if the manager entry is incompatible, do not overwrite it.
++		// Device polling is still inside the same frame, before mapping and dispatch.
++		struct KeyboardDevicePoll
++		{
++			static void thunk(RE::BSWin32KeyboardDevice* a_device, float a_delta)
++			{
++				previous(a_device, a_delta);
++				if (!g_inputReady.load(std::memory_order_acquire)) {
++					if (!RE::BSInputEventQueue::GetSingleton())
++						return;
++					g_inputReady.store(true, std::memory_order_release);
++					logs::info("devbench: keyboard input API ready (first BSWin32KeyboardDevice::Poll, Skyrim BSInputEventQueue)");
++				}
++				PollKeyboard();
++			}
++
++			static inline REL::Relocation<decltype(thunk)> previous;
++
++			static bool Install()
++			{
++				if (REL::Module::get().version() != SKSE::RUNTIME_SSE_1_6_1170)
++					return false;
++				auto* manager = RE::BSInputDeviceManager::GetSingleton();
++				auto* keyboard = manager ? manager->GetKeyboard() : nullptr;
++				REL::Relocation<std::uintptr_t> table{ RE::VTABLE_BSWin32KeyboardDevice[0] };
++				if (!keyboard || *reinterpret_cast<const std::uintptr_t*>(keyboard) != table.address())
++					return false;
++				constexpr std::size_t pollSlot = 0x02;  // BSWin32KeyboardDevice::Poll(float)
++				const auto target = reinterpret_cast<const std::uintptr_t*>(table.address())[pollSlot];
++				if (!target || target == reinterpret_cast<std::uintptr_t>(&thunk))
++					return false;
++				previous = target;
++				table.write_vfunc(pollSlot, thunk);
++				logs::info("devbench: AE 1.6.1170 keyboard compatibility path installed, waiting for first poll");
++				return true;
++			}
++		};
++
+ 		int BoundedInteger(const json& a_object, const char* a_name, int a_default, int a_min, int a_max)
+ 		{
+ 			try {
+@@ -840,6 +882,17 @@ namespace dvb
+ 		}
+ 	}
+ 
++	json RunMouseMove(std::function<json(bool)> a_move)
++	{
++		// Preserve the upstream pointer-only behavior when polling isn't available.
++		if (REL::Module::get().version() != SKSE::RUNTIME_SSE_1_6_1170 || !g_inputReady.load(std::memory_order_acquire))
++			return MainThread::RunAndWait([move = std::move(a_move)] { return move(false); });
++		auto task = RunAtInputPoll([move = std::move(a_move)] { return move(true); });
++		if (task.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
++			throw MainThread::TaskTimeout(true, "mouse move already started; check input status before retrying");
++		return task.get();
++	}
++
+ 	void RegisterInputTool(ToolRegistry& a_registry, EventBus& a_events)
+ 	{
+ 		KeyboardManager::Get().SetEvents(a_events);
+@@ -922,18 +975,24 @@ namespace dvb
+ 
+ 	void MarkKeyboardInputReady()
+ 	{
+-		if (g_inputReady.load(std::memory_order_relaxed))
++		if (g_inputReady.load(std::memory_order_relaxed) || KeyboardDevicePoll::previous.address())
+ 			return;
+ 		REL::Relocation<std::uintptr_t> poll{ RELOCATION_ID(67315, 68617) };
+-		// PollInputDevices begins with two five-byte register saves on SE, AE and VR.
++		// Only use the original entry hook for the exact layout it was built for.
+ 		// Emit before control mapping and dispatch so every input sink sees the hold.
+ 		constexpr std::uint8_t prologue[]{ 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18 };
+-		if (std::memcmp(reinterpret_cast<const void*>(poll.address()), prologue, sizeof(prologue)) != 0) {
+-			logs::error("devbench: unexpected input polling prologue (keyboard input unavailable)");
++		g_repeatingKeys.reserve(kMaximumHeldKeys);
++		const auto* entry = reinterpret_cast<const std::uint8_t*>(poll.address());
++		if (std::memcmp(entry, prologue, sizeof(prologue)) != 0) {
++			std::string observed;
++			for (std::size_t i = 0; i < sizeof(prologue); ++i)
++				observed += std::format(" {:02X}", entry[i]);
++			logs::warn("devbench: PollInputDevices entry differs from expected layout:{}", observed);
++			if (!KeyboardDevicePoll::Install())
++				logs::error("devbench: no compatible keyboard poll available (keyboard input unavailable)");
+ 			return;
+ 		}
+-		g_repeatingKeys.reserve(kMaximumHeldKeys);
+-		if (!SKSE::stl::install_context_hook(poll.address(), sizeof(prologue), &PollKeyboard, sizeof(prologue))) {
++		if (!SKSE::stl::install_context_hook(poll.address(), sizeof(prologue), &PollFromManager, sizeof(prologue))) {
+ 			logs::error("devbench: failed to install keyboard input polling hook");
+ 			return;
+ 		}
+diff --git a/src/MouseInput.cpp b/src/MouseInput.cpp
+index b546f4c..407b349 100644
+--- a/src/MouseInput.cpp
++++ b/src/MouseInput.cpp
+@@ -1,8 +1,11 @@
+ #include "MouseInput.h"
+ 
+-#include "MainThread.h"
+ #include "ToolRegistry.h"
+ 
++#include <RE/B/BSInputEventQueue.h>
++#include <RE/C/CursorMenu.h>
++#include <RE/U/UserEvents.h>
++
+ #include <cmath>
+ 
+ namespace dvb
+@@ -102,14 +105,24 @@ namespace dvb
+ 		if (x >= client.right || y >= client.bottom)
+ 			throw ToolError(400, std::format("({}, {}) is outside the {}x{} client area", x, y, client.right, client.bottom));
+ 
+-		// The engine's own menu cursor (Scaleform menus) is set on the main thread, scaled from client pixels.
+-		MainThread::RunAndWait([x, y, client]() -> json {
+-			if (auto* cursor = RE::MenuCursor::GetSingleton()) {
+-				auto& data = cursor->GetRuntimeData();
+-				data.cursorPosX = static_cast<float>(x * data.screenWidthX / client.right);
+-				data.cursorPosY = static_cast<float>(y * data.screenWidthY / client.bottom);
+-			}
+-			return json::object();
++		// Writing MenuCursor alone leaves the displayed pointer and hover target stale
++		// until a click. Notify the engine in this poll, with no extra movement delta.
++		const auto refreshed = RunMouseMove([x, y, client](bool a_poll) -> json {
++			auto* cursor = RE::MenuCursor::GetSingleton();
++			if (!cursor)
++				throw ToolError(503, "Skyrim menu cursor unavailable");
++			auto* ui = RE::UI::GetSingleton();
++			const bool refresh = a_poll && ui && ui->IsMenuOpen(RE::CursorMenu::MENU_NAME);
++			auto* queue = refresh ? RE::BSInputEventQueue::GetSingleton() : nullptr;
++			auto* events = refresh ? RE::UserEvents::GetSingleton() : nullptr;
++			if (refresh && (!queue || !events || queue->mouseEventCount >= RE::BSInputEventQueue::MAX_MOUSE_EVENTS))
++				throw ToolError(503, "Skyrim mouse event queue is unavailable or busy for this frame");
++			auto& data = cursor->GetRuntimeData();
++			data.cursorPosX = static_cast<float>(x * data.screenWidthX / client.right);
++			data.cursorPosY = static_cast<float>(y * data.screenWidthY / client.bottom);
++			if (refresh)
++				queue->AddMouseMoveEvent(0, 0, events->cursor);
++			return refresh;
+ 		});
+ 
+ 		// Overlays that read the OS cursor (ImGui) only look at it while the game window is the foreground window.
+@@ -126,6 +139,7 @@ namespace dvb
+ 		out["action"] = "move";
+ 		out["requested"] = json{ { "x", x }, { "y", y } };
+ 		out["osCursorSet"] = osCursorSet;
++		out["cursorEventQueued"] = refreshed;
+ 		return out;
+ 	}
+ }
+diff --git a/src/MouseInput.h b/src/MouseInput.h
+index 82014de..140ee6e 100644
+--- a/src/MouseInput.h
++++ b/src/MouseInput.h
+@@ -1,10 +1,14 @@
+ #pragma once
+ 
+ #include "Json.h"
++#include <functional>
+ 
+ namespace dvb
+ {
+ 	/// input device='mouse' pointer actions: move (game-window client pixels) and status. Buttons go through the
+ 	/// keyboard path as mouseLeft/mouseRight/mouseMiddle.
+ 	json HandleMousePointer(const json& a_args);
++
++	// The callback may enqueue input only when running during device polling.
++	json RunMouseMove(std::function<json(bool)> a_move);
+ }
