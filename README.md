@@ -36,9 +36,9 @@ python tests/check_run.py
 .\scripts\package.ps1
 ```
 
-- `build.ps1`은 체크아웃되지 않은 서브모듈을 초기화하고 CommonLib와 OpenVR 리비전을 확인한다. SHA-256을 대조한 xmake 3.1.3을 프로젝트의 `.tools`에서 사용한다. 첫 빌드에는 인터넷 연결이 필요하다. PowerShell 7에서 실행하는 것을 권장한다.
+- `build.ps1`은 체크아웃되지 않은 서브모듈을 초기화하고 CommonLib와 OpenVR 리비전을 확인한다. SHA-256을 대조한 xmake 3.1.3을 출력 루트의 `.tools`에서 사용한다. 첫 빌드에는 인터넷 연결이 필요하다. PowerShell 7에서 실행하는 것을 권장한다.
 - `xmake-requires.lock`으로 패키지 버전을 고정했다. CommonLib는 소스에서 빌드한다. `-Jobs`, `-SdkVersion`, `-VsPath`를 지정할 수 있다. 빌드 환경을 바꿨다면 `-Rebuild`로 플러그인과 의존성을 다시 컴파일한다. 선택 인자 `-AddressLibrary`에 14개 버전의 실제 주소 파일이 있는 폴더를 주면 주소 검사까지 실행한다. 빌드는 MO2를 변경하지 않는다.
-- 빌드 결과는 `build/windows/x64/releasedbg/SPSControls.dll`이고 설치용 ZIP은 `dist/`에 생긴다. 원래 게임에서 검증한 DLL과 일치하는 경우에만 파일명에 `verified`가 붙는다.
+- `G:/skyrim-build`가 있으면 출력 루트는 `G:/skyrim-build/SPS-DevBench-Controls`이고, 없으면 프로젝트 루트다. 이 경로를 기준으로 빌드 결과는 `build/windows/x64/releasedbg/SPSControls.dll`이고 설치용 ZIP은 `dist/`에 생긴다. 원래 게임에서 검증한 DLL과 일치하는 경우에만 파일명에 `verified`가 붙는다.
 - 복원하려면 릴리스 ZIP을 받아 `python tests/check_release.py --artifact <ZIP 경로>`로 확인한다. 원본 DLL과 같은 SHA-256이 필요한 경우 릴리스 파일을 사용한다. 재빌드한 DLL은 컴파일 환경과 디버그 정보에 따라 해시가 달라질 수 있다.
 
 ## 디렉터리

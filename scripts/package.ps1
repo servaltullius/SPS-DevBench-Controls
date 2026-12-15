@@ -3,7 +3,8 @@
 param([string]$Dll, [switch]$Verified)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (!$Dll) { $Dll = Join-Path $root 'build\windows\x64\releasedbg\SPSControls.dll' }
+$outputRoot = if (Test-Path 'G:\skyrim-build' -PathType Container) { 'G:\skyrim-build\SPS-DevBench-Controls' } else { $root }
+if (!$Dll) { $Dll = Join-Path $outputRoot 'build\windows\x64\releasedbg\SPSControls.dll' }
 $dllPath = (Resolve-Path -LiteralPath $Dll).ProviderPath
 . "$PSScriptRoot\artifact.ps1"
 $hash = (Get-FileHash -LiteralPath $dllPath).Hash
@@ -15,7 +16,7 @@ $semver = '{0}.{1}.{2}' -f $version.FileMajorPart,$version.FileMinorPart,$versio
 if ($version.ProductName -ne 'SPSControls' -or $semver -eq '0.0.0') { throw 'Check the plugin build and version metadata.' }
 if ($release -and $release.Version -ne $semver) { throw 'DLL and build record disagree.' }
 $kind = if ($tested) { 'verified' } elseif ($release) { 'candidate' } else { $hash.Substring(0,12) }
-$dist = [IO.Directory]::CreateDirectory("$root\dist").FullName
+$dist = [IO.Directory]::CreateDirectory("$outputRoot\dist").FullName
 $zipPath = Join-Path $dist "SPSControls-$semver-$kind.zip"
 $files = [ordered]@{
     'SKSE/Plugins/SPSControls.dll' = $dllPath

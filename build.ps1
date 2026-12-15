@@ -28,7 +28,8 @@ try {
         if ($LASTEXITCODE -or !$expected -or $actual -ne $expected) { throw "Unexpected dependency revision at $dir. Check git submodule status." }
     }
     if (Test-Path "$lib/lib/commonlibsse-ng.lib") { throw 'Unexpected prebuilt library. Use a clean source checkout.' }
-    $toolDir = Join-Path $PSScriptRoot '.tools'
+    $outputRoot = if (Test-Path 'G:\skyrim-build' -PathType Container) { 'G:\skyrim-build\SPS-DevBench-Controls' } else { $PSScriptRoot }
+    $toolDir = Join-Path $outputRoot '.tools'
     $make = Join-Path $toolDir '3.1.3\xmake\xmake.exe'
     if (!(Test-Path -LiteralPath $make -PathType Leaf)) {
         $zip = Join-Path $toolDir 'xmake-v3.1.3.win64.zip'
@@ -82,7 +83,7 @@ try {
         if ($short.Contains(' ')) { '-I"'+$short+'"' } else { '-I'+$short }
     }) -join ' '
     Write-Host "SDK $SdkVersion, xmake 3.1.3, CommonLib source build"
-    & $make f -y -m releasedbg -a x64 "--mrcflags=$flags"
+    & $make f -y -m releasedbg -a x64 "--builddir=$outputRoot\build" "--mrcflags=$flags"
     if ($LASTEXITCODE) { throw 'Configuration failed' }
     $buildArgs = @('-y','-j',$Jobs)
     if ($Rebuild) { $buildArgs += '-r' }
@@ -96,9 +97,9 @@ try {
     if ($LASTEXITCODE) { throw 'Runtime test build failed' }
     $testArgs = @()
     if ($AddressLibrary) { $testArgs += $AddressLibrary }
-    & .\build\windows\x64\releasedbg\runtime-tests.exe @testArgs
+    & "$outputRoot\build\windows\x64\releasedbg\runtime-tests.exe" @testArgs
     if ($LASTEXITCODE) { throw 'Runtime checks failed' }
-    Get-FileHash -LiteralPath 'build\windows\x64\releasedbg\SPSControls.dll'
+    Get-FileHash -LiteralPath "$outputRoot\build\windows\x64\releasedbg\SPSControls.dll"
 } finally {
     foreach($key in $envNames) { [Environment]::SetEnvironmentVariable($key,$before[$key],'Process') }
     Pop-Location

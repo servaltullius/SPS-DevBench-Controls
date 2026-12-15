@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pefile
 
-BUILD = Path(__file__).resolve().parents[1] / "build/windows/x64/releasedbg"
+SHARED = Path("G:/skyrim-build")
+ROOT = SHARED / "SPS-DevBench-Controls" if SHARED.is_dir() else Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build/windows/x64/releasedbg"
 
 
 def check_plugin():
