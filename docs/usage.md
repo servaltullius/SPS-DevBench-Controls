@@ -16,13 +16,14 @@ v1.1.0은 [호환 목록](../README.md)에 있는 모든 버전에 같은 DLL을
 
 빌드와 오프라인 검사는 MO2 없이 실행할 수 있다. 이 저장소의 선택적 게임 운영 스크립트는 해당 MO2의 `TOOLS\mo2-lock.ps1`, `TOOLS\devbench-bridge\devbench-bridge.exe` 및 SKSE 실행 항목을 사용한다. 다른 도구와 잠금을 공유할 수 있도록 인스턴스에서 운영하는 잠금 도구를 사용한다. 이 도구가 없으면 스크립트는 중단된다. 다른 세션이 소유한 게임에 명령을 보내지 않는다.
 
-`SPS_MO2_ROOT`에 Windows MO2 인스턴스 루트를 설정한다. 게임 파일의 기본 위치는 하위 `Stock Game\SkyrimSE.exe`이며 `SPS_GAME_EXE`로 바꿀 수 있다. 프로필은 이번 시험 대상과 일치해야 한다. 아래 명령을 단계별로 실행하며 각 응답과 종료 코드를 확인한다.
+`SPS_MO2_ROOT`에 Windows MO2 인스턴스 루트를 설정한다. 게임 파일의 기본 위치는 하위 `Stock Game\SkyrimSE.exe`이며 `SPS_GAME_EXE`로 바꿀 수 있다. 프로필은 이번 시험 대상과 일치해야 한다. 공용 대기열(`~/.claude/skills/pc-queue`)이 있는 PC에서는 잠금보다 게임 차례를 먼저 받는다. `python "$HOME\.claude\skills\pc-queue\scripts\pcq.py" take --game --minutes 30`이 표 번호(`id`)를 출력한다. 시작하지 못하거나 시험이 끝나면 `pcq.py release <표 번호>`로 돌려준다. 아래 명령을 단계별로 실행하며 각 응답과 종료 코드를 확인한다.
 
 ```powershell
 $run = (Resolve-Path .\scripts\session.ps1).ProviderPath
 $lock = Join-Path $env:SPS_MO2_ROOT 'TOOLS\mo2-lock.ps1'
+$turn = @()  # 공용 대기열이 있는 PC에서는 아래에서 받은 번호로 @('-Turn', '<표 번호>')를 넣는다.
 powershell.exe -NoProfile -File $run Status
-$lease = powershell.exe -NoProfile -File $lock acquire -Owner "SPS-$PID" -Purpose 'SPS Controls validation' -Profile $profileName | ConvertFrom-Json
+$lease = powershell.exe -NoProfile -File $lock acquire -Owner "SPS-$PID" -Purpose 'SPS Controls validation' -Profile $profileName @turn | ConvertFrom-Json
 if ($LASTEXITCODE -or !$lease.acquired) { throw 'No lease' }
 $a = @('-Profile', $profileName, '-LockId', $lease.lock.id)
 $launch = powershell.exe -NoProfile -File $run Start @a | ConvertFrom-Json
@@ -31,7 +32,7 @@ $b = $a + @('-Mo2ProcessId', $launch.mo2ProcessId)
 $first = powershell.exe -NoProfile -File $run Probe @b | ConvertFrom-Json
 ```
 
-`Probe`가 대기 중이면 그 명령만 반복한다. 이번 실행의 `connected`와 `gameStamp`가 확인돼야 조작할 수 있다. 잠금 만료 전에 `renew -Id`로 연장한다. 운영 스크립트는 임의로 잠금을 획득하거나 해제하지 않는다.
+`Probe`가 대기 중이면 그 명령만 반복한다. 이번 실행의 `connected`와 `gameStamp`가 확인돼야 조작할 수 있다. 잠금 만료 전에 `renew -Id`로 연장한다. 차례를 받았다면 그보다 먼저 `pcq.py renew <표 번호> --minutes 30`으로 차례를 늘린다. 운영 스크립트는 임의로 잠금을 획득하거나 해제하지 않는다.
 
 ```powershell
 if ($first.status -ne 'connected' -or !$first.gameStamp) { throw 'Not connected' }
@@ -81,5 +82,6 @@ MCP의 `sps_input`을 먼저 찾는다. 연결 전에 읽어 둔 도구 목록�
 
 ```powershell
 powershell.exe -NoProfile -File $lock release -Id $lease.lock.id
+# 차례를 받았다면: python "$HOME\.claude\skills\pc-queue\scripts\pcq.py" release <표 번호>
 powershell.exe -NoProfile -File $run Status
 ```
